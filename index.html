@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pac-Man Klon</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: #111;
+            color: white;
+            touch-action: none; /* Förhindrar pull-to-refresh på mobiler vid swipe */
+            overflow: hidden;
+        }
+        canvas {
+            background-color: black;
+            box-shadow: 0 0 20px rgba(0, 50, 255, 0.4);
+            image-rendering: pixelated;
+        }
+        #game-container {
+            position: relative;
+            display: inline-block;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="mb-4 text-center w-full max-w-md flex justify-between px-2 text-yellow-300 text-sm sm:text-base">
+        <div>Poäng: <span id="score">0</span></div>
+        <div>Liv: <span id="lives">3</span></div>
+    </div>
+
+    <div id="game-container" class="max-w-full">
+        <canvas id="gameCanvas" width="380" height="420" class="rounded-lg w-full h-auto max-w-[380px]"></canvas>
+        
+        <div id="overlay">
+            <h1 id="overlay-title" class="text-2xl text-yellow-400 mb-6 text-center leading-relaxed">PAC-MAN</h1>
+            <p id="overlay-desc" class="text-xs text-gray-300 mb-8 text-center px-4 leading-relaxed">
+                Använd piltangenterna<br>eller swipea för att styra.
+            </p>
+            <button id="start-btn" class="bg-blue-600 hover:bg-blue-500 text-white py-3 px-6 rounded border-2 border-white cursor-pointer uppercase text-sm transition-colors">
+                Starta Spel
+            </button>
+        </div>
+    </div>
+
+    <div class="mt-8 text-xs text-gray-500 text-center max-w-md">
+        Klassisk Pac-Man klon. Ät alla prickar, undvik spökena. Stora prickar gör spökena ätbara tillfälligt!
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+
+        // Spelkonstanter
+        const TILE_SIZE = 20;
+        const ROWS = 21;
+        const COLS = 19;
+        
+        // 0: Tomt, 1: Vägg, 2: Prick, 3: Energipiller, 4: Spökhus-dörr
+        const LEVEL_TEMPLATE = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,1],
+            [1,3,1,1,2,1,1,1,2,1,2,1,1,1,2,1,1,3,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,2,1,2,1,1,1,1,1,2,1,2,1,1,2,1],
+            [1,2,2,2,2,1,2,2,2,1,2,2,2,1,2,2,2,2,1],
+            [1,1,1,1,2,1,1,1,0,1,0,1,1,1,2,1,1,1,1],
+            [0,0,0,1,2,1,0,0,0,0,0,0,0,1,2,1,0,0,0],
+            [1,1,1,1,2,1,0,1,1,4,1,1,0,1,2,1,1,1,1],
+            [0,0,0,0,2,0,0,1,0,0,0,1,0,0,2,0,0,0,0],
+            [1,1,1,1,2,1,0,1,1,1,1,1,0,1,2,1,1,1,1],
+            [0,0,0,1,2,1,0,0,0,0,0,0,0,1,2,1,0,0,0],
+            [1,1,1,1,2,1,2,1,1,1,1,1,2,1,2,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,2,1,1,1,2,1,2,1,1,1,2,1,1,2,1],
+            [1,3,2,1,2,2,2,2,2,0,2,2,2,2,2,1,2,3,1],
+            [1,1,2,1,2,1,2,1,1,1,1,1,2,1,2,1,2,1,1],
+            [1,2,2,2,2,1,2,2,2,1,2,2,2,1,2,2,2,2,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        ];
+
+        let map = [];
+        let score = 0;
+        let lives = 3;
+        let gameLoop;
+        let isPlaying = false;
+        let dotsRemaining = 0;
+        let frightenedTimer = 0;
+        let ghostEatenMultiplier = 1;
+
+        // Riktningar
+        const DIR = {
+            UP: { x: 0, y: -1, angle: Math.PI * 1.5 },
+            DOWN: { x: 0, y: 1, angle: Math.PI * 0.5 },
+            LEFT: { x: -1, y: 0, angle: Math.PI },
+            RIGHT: { x: 1, y: 0, angle: 0 },
+            NONE: { x: 0, y: 0, angle: 0 }
+        };
+
+        // Entiteter
+        let pacman = {};
+        let ghosts = [];
+
+        const ghostStartPositions = [
+            { c: 8, r: 9, color: 'red' },
+            { c: 9, r: 9, color: 'pink' },
+            { c: 10, r: 9, color: 'cyan' },
+            { c: 9, r: 8, color: 'orange' }
+        ];
+
+        function initMap() {
+            map = [];
+            dotsRemaining = 0;
+            for (let r = 0; r < ROWS; r++) {
+                let row = [];
+                for (let c = 0; c < COLS; c++) {
+                    row.push(LEVEL_TEMPLATE[r][c]);
+                    if (LEVEL_TEMPLATE[r][c] === 2 || LEVEL_TEMPLATE[r][c] === 3) {
+                        dotsRemaining++;
+                    }
+                }
+                map.push(row);
+            }
+        }
+
+        function resetEntities() {
+            pacman = {
+                x: 9 * TILE_SIZE + TILE_SIZE / 2,
+                y: 15 * TILE_SIZE + TILE_SIZE / 2,
+                dir: DIR.NONE,
+                nextDir: DIR.NONE,
+                speed: 2,
+                radius: 8,
+                mouthOpen: 0
+            };
+
+            ghosts = ghostStartPositions.map(g => ({
+                x: g.c * TILE_SIZE + TILE_SIZE / 2,
+                y: g.r * TILE_SIZE + TILE_SIZE / 2,
+                dir: DIR.UP,
+                speed: 1.5,
+                color: g.color,
+                radius: 8,
+                isDead: false
+            }));
+            
+            frightenedTimer = 0;
+        }
+
+        function startGame() {
+            initMap();
+            score = 0;
+            lives = 3;
+            updateUI();
+            resetEntities();
+            isPlaying = true;
+            overlay.classList.add('hidden');
+            if (gameLoop) cancelAnimationFrame(gameLoop);
+            requestAnimationFrame(update);
+        }
+
+        function restartLevel() {
+            resetEntities();
+            isPlaying = true;
+            if (gameLoop) cancelAnimationFrame(gameLoop);
+            requestAnimationFrame(update);
+        }
+
+        function gameOver(won) {
+            isPlaying = false;
+            overlay.classList.remove('hidden');
+            overlayTitle.innerText = won ? "DU VANN!" : "SPELET ÖVER";
+            overlayTitle.className = won ? "text-2xl text-green-400 mb-6 text-center" : "text-2xl text-red-500 mb-6 text-center";
+            overlayDesc.innerText = `Din poäng: ${score}`;
+            startBtn.innerText = "Spela Igen";
+        }
+
+        function updateUI() {
+            scoreElement.innerText = score;
+            livesElement.innerText = lives;
+        }
+
+        // --- Hjälpfunktioner för Grid & Kollision ---
+        function getGridPos(x, y) {
+            return {
+                c: Math.floor(x / TILE_SIZE),
+                r: Math.floor(y / TILE_SIZE)
+            };
+        }
+
+        function isCentered(entity) {
+            return entity.x % TILE_SIZE === TILE_SIZE / 2 && 
+                   entity.y % TILE_SIZE === TILE_SIZE / 2;
+        }
+
+        function canMove(entity, direction) {
+            let nextX = entity.x + direction.x * TILE_SIZE;
+            let nextY = entity.y + direction.y * TILE_SIZE;
+            let pos = getGridPos(nextX, nextY);
+            
+            // Tunnlar (Wraparound)
+            if (pos.c < 0 || pos.c >= COLS) return true;
+            
+            if (pos.r >= 0 && pos.r < ROWS) {
+                let tile = map[pos.r][pos.c];
+                // Spöken kan gå igenom spökhus-dörren (4), Pacman kan inte
+                if (tile === 1 || (tile === 4 && entity === pacman)) {
+                    return false;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        function handleTunnel(entity) {
+            if (entity.x < 0) entity.x = COLS * TILE_SIZE;
+            if (entity.x > COLS * TILE_SIZE) entity.x = 0;
+        }
+
+        // --- Uppdateringslogik ---
+        function update() {
+            if (!isPlaying) return;
+
+            // Timer för skrämda spöken
+            if (frightenedTimer > 0) {
+                frightenedTimer--;
+                if (frightenedTimer === 0) {
+                    ghostEatenMultiplier = 1;
+                    ghosts.forEach(g => g.isDead = false);
+                }
+            }
+
+            // Pacman rörelse
+            if (isCentered(pacman)) {
+                if (pacman.nextDir !== DIR.NONE && canMove(pacman, pacman.nextDir)) {
+                    pacman.dir = pacman.nextDir;
+                }
+                if (!canMove(pacman, pacman.dir)) {
+                    pacman.dir = DIR.NONE; // Stanna vid vägg
+                }
+            }
+            pacman.x += pacman.dir.x * pacman.speed;
+            pacman.y += pacman.dir.y * pacman.speed;
+            handleTunnel(pacman);
+
+            // Äta prickar
+            let pacPos = getGridPos(pacman.x, pacman.y);
+            if (pacPos.r >= 0 && pacPos.r < ROWS && pacPos.c >= 0 && pacPos.c < COLS) {
+                let tile = map[pacPos.r][pacPos.c];
+                if (tile === 2) { // Liten prick
+                    map[pacPos.r][pacPos.c] = 0;
+                    score += 10;
+                    dotsRemaining--;
+                    updateUI();
+                } else if (tile === 3) { // Energipiller
+                    map[pacPos.r][pacPos.c] = 0;
+                    score += 50;
+                    dotsRemaining--;
+                    frightenedTimer = 300; // ca 5 sekunder i 60fps
+                    ghostEatenMultiplier = 1;
+                    updateUI();
+                }
+            }
+
+            // Vinst
+            if (dotsRemaining <= 0) {
+                gameOver(true);
+                return;
+            }
+
+            // Spökens rörelse (Enkel AI)
+            ghosts.forEach(ghost => {
+                if (isCentered(ghost)) {
+                    // Om spöket dött, gå mot mitten (slarvig implementation, stannar bara)
+                    if (ghost.isDead) return;
+
+                    let possibleDirs = [DIR.UP, DIR.DOWN, DIR.LEFT, DIR.RIGHT].filter(d => {
+                        // Kan inte gå tillbaka
+                        if (d.x === -ghost.dir.x && d.y === -ghost.dir.y && ghost.dir !== DIR.NONE) return false;
+                        return canMove(ghost, d);
+                    });
+
+                    if (possibleDirs.length > 0) {
+                        // Väldigt enkel "slumpmässig" AI med viss riktning mot pacman om skrämd
+                        if (frightenedTimer > 0) {
+                            ghost.dir = possibleDirs[Math.floor(Math.random() * possibleDirs.length)];
+                        } else {
+                            // Smartare val: Gå mot Pacman? (Förenklad)
+                            let bestDir = possibleDirs[0];
+                            let minDistance = Infinity;
+                            
+                            // 50% chans att vara smart, annars slump för lite kaos
+                            if (Math.random() > 0.5) {
+                                ghost.dir = possibleDirs[Math.floor(Math.random() * possibleDirs.length)];
+                            } else {
+                                possibleDirs.forEach(d => {
+                                    let nx = ghost.x + d.x * TILE_SIZE;
+                                    let ny = ghost.y + d.y * TILE_SIZE;
+                                    let dist = Math.abs(nx - pacman.x) + Math.abs(ny - pacman.y);
+                                    if (dist < minDistance) {
+                                        minDistance = dist;
+                                        bestDir = d;
+                                    }
+                                });
+                                ghost.dir = bestDir;
+                            }
+                        }
+                    } else if (ghost.dir !== DIR.NONE) {
+                        // Vänd tillbaka om i en återvändsgränd (bör inte hända i standardkartan)
+                        ghost.dir = { x: -ghost.dir.x, y: -ghost.dir.y, angle: ghost.dir.angle };
+                    }
+                }
+
+                if (!ghost.isDead) {
+                    // Sänk farten om de är skrämda
+                    let currentSpeed = frightenedTimer > 0 ? ghost.speed * 0.6 : ghost.speed;
+                    ghost.x += ghost.dir.x * currentSpeed;
+                    ghost.y += ghost.dir.y * currentSpeed;
+                    handleTunnel(ghost);
+                }
+            });
+
+            // Kollision Pacman vs Spöken
+            for (let ghost of ghosts) {
+                if (ghost.isDead) continue;
+                
+                let dx = pacman.x - ghost.x;
+                let dy = pacman.y - ghost.y;
+                let distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance < pacman.radius + ghost.radius) {
+                    if (frightenedTimer > 0) {
+                        // Ät spöke
+                        ghost.isDead = true;
+                        score += 200 * ghostEatenMultiplier;
+                        ghostEatenMultiplier *= 2;
+                        updateUI();
+                        // Skicka tillbaka spöket
+                        ghost.x = 9 * TILE_SIZE + TILE_SIZE / 2;
+                        ghost.y = 9 * TILE_SIZE + TILE_SIZE / 2;
+                    } else {
+                        // Pacman dör
+                        isPlaying = false;
+                        lives--;
+                        updateUI();
+                        if (lives <= 0) {
+                            gameOver(false);
+                        } else {
+                            setTimeout(restartLevel, 1000);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            draw();
+            gameLoop = requestAnimationFrame(update);
+        }
+
+        // --- Ritlogik ---
+        function draw() {
+            // Rensa canvas
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Rita Karta
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    let tile = map[r][c];
+                    let x = c * TILE_SIZE;
+                    let y = r * TILE_SIZE;
+
+                    if (tile === 1) {
+                        // Väggar
+                        ctx.fillStyle = '#1e3a8a'; // Mörkblå
+                        ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+                        ctx.strokeStyle = '#3b82f6'; // Ljusblå ram
+                        ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+                    } else if (tile === 2) {
+                        // Liten prick
+                        ctx.fillStyle = '#fef08a';
+                        ctx.beginPath();
+                        ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 3, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else if (tile === 3) {
+                        // Energipiller (blinkande)
+                        if (Math.floor(Date.now() / 250) % 2 === 0) {
+                            ctx.fillStyle = '#fef08a';
+                            ctx.beginPath();
+                            ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 6, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    } else if (tile === 4) {
+                        // Spökhus-dörr
+                        ctx.fillStyle = 'pink';
+                        ctx.fillRect(x, y + TILE_SIZE/2 - 2, TILE_SIZE, 4);
+                    }
+                }
+            }
+
+            // Rita Pacman
+            ctx.save();
+            ctx.translate(pacman.x, pacman.y);
+            if (pacman.dir !== DIR.NONE) {
+                ctx.rotate(pacman.dir.angle);
+            } else if (pacman.nextDir !== DIR.NONE) {
+                ctx.rotate(pacman.nextDir.angle);
+            }
+
+            // Animera munnen
+            if (pacman.dir !== DIR.NONE) {
+                pacman.mouthOpen = (Math.sin(Date.now() / 80) + 1) / 2; // 0 till 1
+            }
+            let mouthAngle = 0.2 + (pacman.mouthOpen * 0.4); // Öppningsvinkel
+
+            ctx.fillStyle = '#facc15'; // Gul
+            ctx.beginPath();
+            ctx.arc(0, 0, pacman.radius, Math.PI * mouthAngle, Math.PI * (2 - mouthAngle));
+            ctx.lineTo(0, 0);
+            ctx.fill();
+            ctx.restore();
+
+            // Rita Spöken
+            ghosts.forEach(ghost => {
+                if (ghost.isDead && frightenedTimer <= 0) ghost.isDead = false; // Reset om tiden gick ut exakt
+                
+                let isFrightened = frightenedTimer > 0 && !ghost.isDead;
+                let isBlinking = isFrightened && frightenedTimer < 60 && Math.floor(Date.now() / 200) % 2 === 0;
+                
+                let gX = ghost.x;
+                let gY = ghost.y;
+                let r = ghost.radius;
+
+                ctx.fillStyle = isBlinking ? 'white' : (isFrightened ? '#1d4ed8' : ghost.color); // Blå om skrämd
+                
+                if (!ghost.isDead) {
+                    ctx.beginPath();
+                    // Kupol
+                    ctx.arc(gX, gY - r/4, r, Math.PI, 0);
+                    // Höger sida
+                    ctx.lineTo(gX + r, gY + r);
+                    // Sågtandad botten
+                    ctx.lineTo(gX + r/2, gY + r - 3);
+                    ctx.lineTo(gX, gY + r);
+                    ctx.lineTo(gX - r/2, gY + r - 3);
+                    // Vänster sida
+                    ctx.lineTo(gX - r, gY + r);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // Ögon (rita bara ögon om de är döda)
+                let eyeColor = isFrightened && !ghost.isDead ? '#facc15' : 'white';
+                let pupilColor = isFrightened && !ghost.isDead ? 'transparent' : 'blue';
+
+                // Vänster öga
+                ctx.fillStyle = eyeColor;
+                ctx.beginPath(); ctx.arc(gX - r/2.5, gY - r/4, r/3, 0, Math.PI*2); ctx.fill();
+                if (!isFrightened || ghost.isDead) {
+                    ctx.fillStyle = pupilColor;
+                    ctx.beginPath(); ctx.arc(gX - r/2.5 + ghost.dir.x*2, gY - r/4 + ghost.dir.y*2, r/6, 0, Math.PI*2); ctx.fill();
+                }
+
+                // Höger öga
+                ctx.fillStyle = eyeColor;
+                ctx.beginPath(); ctx.arc(gX + r/2.5, gY - r/4, r/3, 0, Math.PI*2); ctx.fill();
+                if (!isFrightened || ghost.isDead) {
+                    ctx.fillStyle = pupilColor;
+                    ctx.beginPath(); ctx.arc(gX + r/2.5 + ghost.dir.x*2, gY - r/4 + ghost.dir.y*2, r/6, 0, Math.PI*2); ctx.fill();
+                }
+            });
+        }
+
+        // --- Kontroller ---
+        function setDirection(dirKey) {
+            switch(dirKey) {
+                case 'ArrowUp': case 'w': pacman.nextDir = DIR.UP; break;
+                case 'ArrowDown': case 's': pacman.nextDir = DIR.DOWN; break;
+                case 'ArrowLeft': case 'a': pacman.nextDir = DIR.LEFT; break;
+                case 'ArrowRight': case 'd': pacman.nextDir = DIR.RIGHT; break;
+            }
+        }
+
+        window.addEventListener('keydown', e => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(e.key)) {
+                e.preventDefault();
+                setDirection(e.key);
+            }
+        });
+
+        // Touch/Swipe Kontroller för mobiler
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        canvas.addEventListener('touchstart', e => {
+            touchStartX = e.changedTouches[0].screenX;
+            touchStartY = e.changedTouches[0].screenY;
+        }, {passive: false});
+
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault(); // Förhindra scrolling
+        }, {passive: false});
+
+        canvas.addEventListener('touchend', e => {
+            let touchEndX = e.changedTouches[0].screenX;
+            let touchEndY = e.changedTouches[0].screenY;
+            
+            let dx = touchEndX - touchStartX;
+            let dy = touchEndY - touchStartY;
+            
+            // Kolla om swipe var tillräckligt lång
+            if (Math.abs(dx) > 30 || Math.abs(dy) > 30) {
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    // Horisontell swipe
+                    setDirection(dx > 0 ? 'ArrowRight' : 'ArrowLeft');
+                } else {
+                    // Vertikal swipe
+                    setDirection(dy > 0 ? 'ArrowDown' : 'ArrowUp');
+                }
+            }
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        // Initial rita ut
+        initMap();
+        resetEntities();
+        draw();
+
+    </script>
+</body>
+</html>
